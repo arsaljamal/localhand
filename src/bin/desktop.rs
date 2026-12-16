@@ -28,6 +28,28 @@ const ANSWER_FOR: Duration = Duration::from_secs(20);
 /// How long the "I'm here" greeting shows after launch.
 const HELLO_FOR: Duration = Duration::from_secs(8);
 
+/// Appends a line to ~/.localhand/desktop.log, so problems can be traced
+/// after the fact (the app has no terminal).
+fn trace(line: &str) {
+    use std::io::Write;
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let dir = PathBuf::from(home).join(".localhand");
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("desktop.log"))
+    {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = writeln!(f, "{secs} {line}");
+    }
+}
+
 /// The screen under the mouse pointer, in global points (top-left origin).
 #[cfg(target_os = "macos")]
 fn screen_under_mouse() -> Option<egui::Rect> {
@@ -91,6 +113,7 @@ enum Msg {
     Heard(String),
     VoiceError(String),
     ModelReady(Result<(), String>),
+    Hotkey,
 }
 
 #[derive(PartialEq)]
@@ -135,7 +158,6 @@ struct App {
     speak_answers: bool,
     speaking: Option<Child>,
     _hotkeys: Option<GlobalHotKeyManager>,
-    hotkey_id: u32,
     size: Vec2,
     dragged: bool,
     /// The screen the pill sits on: the one under the mouse at launch and at each ⌥Space.
@@ -160,6 +182,27 @@ impl App {
         let manager = GlobalHotKeyManager::new()
             .ok()
             .filter(|m| m.register(hotkey).is_ok());
+        trace(&format!(
+            "started; hotkey registered: {}",
+            manager.is_some()
+        ));
+        // The hotkey wakes the window straight away, even when macOS is not
+        // redrawing a background app.
+        let (htx, hctx, id) = (tx.clone(), ctx.clone(), hotkey.id());
+        GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
+            if e.id == id && e.state == HotKeyState::Pressed {
+                let _ = htx.send(Msg::Hotkey);
+                hctx.request_repaint();
+            }
+        }));
+        // A heartbeat so timers (greeting, fading answers) run in the background too.
+        let beat = ctx.clone();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(250));
+                beat.request_repaint();
+            }
+        });
 
         let cwd = std::env::current_dir().unwrap_or_default();
         let workspace = if cwd == std::path::Path::new("/") {
@@ -201,7 +244,6 @@ impl App {
             speak_answers: true,
             speaking: None,
             _hotkeys: manager,
-            hotkey_id: hotkey.id(),
             size: Vec2::ZERO, // so the first frame places the dot
             dragged: false,
             screen: screen_under_mouse(),
@@ -242,6 +284,7 @@ impl App {
 
     fn start_listening(&mut self) {
         if !self.voice_ready {
+            trace("talk pressed but the speech model is not ready");
             self.status = "speech model is still loading…".into();
             return;
         }
@@ -249,13 +292,17 @@ impl App {
         self.teach_by_voice = self.phase == Phase::Teaching;
         match Recorder::start() {
             Ok(r) => {
+                trace("listening");
                 self.recorder = Some(r);
                 if !matches!(self.phase, Phase::Asking | Phase::Teaching) {
                     self.phase = Phase::Listening;
                 }
                 self.status = "listening…".into();
             }
-            Err(e) => self.status = format!("microphone: {e:#}"),
+            Err(e) => {
+                trace(&format!("microphone failed: {e:#}"));
+                self.status = format!("microphone: {e:#}");
+            }
         }
     }
 
@@ -420,6 +467,10 @@ impl App {
                     self.status.clear();
                 }
                 Msg::Heard(text) => self.heard(text),
+                Msg::Hotkey => {
+                    trace("hotkey pressed");
+                    self.talk();
+                }
                 Msg::VoiceError(e) => {
                     self.status = e;
                     if self.phase == Phase::Transcribing {
@@ -427,6 +478,10 @@ impl App {
                     }
                 }
                 Msg::ModelReady(r) => {
+                    trace(&format!(
+                        "speech model loaded: {:?}",
+                        r.as_ref().map(|_| ())
+                    ));
                     self.voice_ready = r.is_ok();
                     if let Err(e) = r {
                         self.status = format!("voice off: {e}");
@@ -561,11 +616,6 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        while let Ok(e) = GlobalHotKeyEvent::receiver().try_recv() {
-            if e.id == self.hotkey_id && e.state == HotKeyState::Pressed {
-                self.talk();
-            }
-        }
         self.drain();
         if self.phase == Phase::Answer
             && !self.details
