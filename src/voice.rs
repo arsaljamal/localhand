@@ -8,6 +8,9 @@ use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
+/// Words to expect, so Whisper spells them right.
+const VOCABULARY: &str = "Claude, localhand, repovet, grasp, aisle, Drill Down, Rust, Go, GitHub, LinkedIn, Ollama, Qwen, Arsal.";
+
 /// Whisper wants 16 kHz mono audio.
 pub const WHISPER_RATE: u32 = 16_000;
 
@@ -162,6 +165,8 @@ impl Transcriber {
         params.set_print_timestamps(false);
         params.set_no_context(true);
         params.set_suppress_blank(true);
+        // Names Whisper would otherwise mishear ("Claude" as "the Lord").
+        params.set_initial_prompt(VOCABULARY);
         state
             .full(params, audio)
             .map_err(|e| anyhow!("transcribing: {e}"))?;
@@ -169,7 +174,28 @@ impl Transcriber {
             .as_iter()
             .filter_map(|s| s.to_str_lossy().ok().map(|t| t.trim().to_string()))
             .collect();
-        Ok(text.join(" ").trim().to_string())
+        Ok(clean(&text.join(" ")))
+    }
+}
+
+/// Drops Whisper's non-speech markers such as [BLANK_AUDIO], (silence) or
+/// [Music], so silence or noise never becomes a task.
+pub fn clean(text: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0;
+    for c in text.chars() {
+        match c {
+            '[' | '(' => depth += 1,
+            ']' | ')' if depth > 0 => depth -= 1,
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if out.chars().any(|c| c.is_alphanumeric()) {
+        out
+    } else {
+        String::new()
     }
 }
 
@@ -192,6 +218,17 @@ mod tests {
         assert_eq!(l.len(), 4);
         assert_eq!(l[..2], [0.0, 0.0]);
         assert_eq!(l[3], 1.0); // loud speech is capped at 1
+    }
+
+    #[test]
+    fn non_speech_markers_are_dropped() {
+        assert_eq!(clean("[BLANK_AUDIO]"), "");
+        assert_eq!(clean(" (silence) "), "");
+        assert_eq!(clean("[Music] ..."), "");
+        assert_eq!(
+            clean("What is in my notes? [BLANK_AUDIO]"),
+            "What is in my notes?"
+        );
     }
 
     #[test]

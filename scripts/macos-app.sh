@@ -23,6 +23,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSUIElement</key><true/>
+  <key>NSAppSleepDisabled</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>localhand turns your speech into text on this Mac. The audio never leaves your computer.</string>
 </dict>
 </plist>

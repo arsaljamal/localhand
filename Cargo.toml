@@ -15,6 +15,7 @@ ureq = { version = "3.6.0", features = ["json"] }
 whisper-rs = { version = "0.16.0", features = ["metal"], optional = true }
 
 [dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot"] }
 tempfile = "3.27.0"
 
 [features]
@@ -27,7 +28,7 @@ path = "src/main.rs"
 
 [[bin]]
 name = "localhand-desktop"
-path = "src/bin/desktop.rs"
+path = "src/bin/desktop/main.rs"
 required-features = ["desktop"]
 
 [target.'cfg(target_os = "macos")'.dependencies]

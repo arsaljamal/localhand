@@ -22,7 +22,9 @@ The log shows what it actually did: `list_dir .`, `list_dir notes`, `read_file n
 
 ## Desktop app: a pill you talk to
 
-localhand lives as a small dot at the bottom of the screen, like Siri: always there, never in the way, no Dock icon.
+<img src="docs/img/pill-listening.png" width="420" alt="Listening"> <img src="docs/img/pill-asking.png" width="420" alt="Asking before running a command">
+
+localhand lives as a small glowing dot above the Dock, like Siri: always there, never in the way, no Dock icon. It opens on the screen your mouse is on, and clicks pass straight through everything except the pill.
 
 - **Press ⌥Space** anywhere (or click the dot) and speak. The dot becomes a pill with a live waveform; press ⌥Space again or **Send** when you are done.
 - While it works, the pill shows the current step ("📄 read notes/todo.txt").
