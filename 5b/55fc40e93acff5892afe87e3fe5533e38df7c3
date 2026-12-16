@@ -1,0 +1,25 @@
+src/bin/desktop.rs
+  s_6208c722798bf1::t_df629e81fb772f 31-52,116,185-188,287,295,302-305,470-473,481-484
+  s_6208c722798bf1::t_1f041a2ea2110e 189-205
+src/voice.rs
+  s_6208c722798bf1::t_9c68e07b588dc9 172-193,218-227
+  s_6208c722798bf1::t_6a14559c6f13e3 228
+scripts/macos-app.sh
+  s_6208c722798bf1::t_4dbfc754f26555 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5b55fc40e93acff5892afe87e3fe5533e38df7c3",
+  "prompts": {},
+  "sessions": {
+    "s_6208c722798bf1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8d29aa3a-3311-4db4-ae6c-98b4ce891645",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Arsal Jamal <arsaljamal2348@gmail.com>"
+    }
+  }
+}
