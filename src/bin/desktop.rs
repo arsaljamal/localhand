@@ -25,6 +25,39 @@ const PILL_H: f32 = 56.0;
 const CARD_W: f32 = 520.0;
 /// How long an answer stays before the pill fades back to a dot.
 const ANSWER_FOR: Duration = Duration::from_secs(20);
+/// How long the "I'm here" greeting shows after launch.
+const HELLO_FOR: Duration = Duration::from_secs(8);
+
+/// The screen under the mouse pointer, in global points (top-left origin).
+#[cfg(target_os = "macos")]
+fn screen_under_mouse() -> Option<egui::Rect> {
+    use core_graphics::display::CGDisplay;
+    use core_graphics::event::CGEvent;
+    use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).ok()?;
+    let p = CGEvent::new(source).ok()?.location();
+    CGDisplay::active_displays()
+        .ok()?
+        .into_iter()
+        .find_map(|id| {
+            let b = CGDisplay::new(id).bounds();
+            let inside = p.x >= b.origin.x
+                && p.x < b.origin.x + b.size.width
+                && p.y >= b.origin.y
+                && p.y < b.origin.y + b.size.height;
+            inside.then(|| {
+                egui::Rect::from_min_size(
+                    Pos2::new(b.origin.x as f32, b.origin.y as f32),
+                    Vec2::new(b.size.width as f32, b.size.height as f32),
+                )
+            })
+        })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn screen_under_mouse() -> Option<egui::Rect> {
+    None
+}
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -105,6 +138,9 @@ struct App {
     hotkey_id: u32,
     size: Vec2,
     dragged: bool,
+    /// The screen the pill sits on: the one under the mouse at launch and at each ⌥Space.
+    screen: Option<egui::Rect>,
+    hello_until: Option<Instant>,
 }
 
 impl App {
@@ -168,6 +204,8 @@ impl App {
             hotkey_id: hotkey.id(),
             size: Vec2::ZERO, // so the first frame places the dot
             dragged: false,
+            screen: screen_under_mouse(),
+            hello_until: Some(Instant::now() + HELLO_FOR),
         }
     }
 
@@ -186,6 +224,12 @@ impl App {
 
     /// The hotkey or a click on the dot: start listening, or stop and send.
     fn talk(&mut self) {
+        self.hello_until = None;
+        let here = screen_under_mouse();
+        if !self.dragged && here.is_some() && here != self.screen {
+            self.screen = here;
+            self.size = Vec2::ZERO; // move to the screen you are looking at
+        }
         if self.recorder.is_some() {
             self.stop_listening();
         } else if matches!(
@@ -428,6 +472,7 @@ impl App {
     /// The window size each phase needs.
     fn wanted_size(&self, ui: &egui::Ui) -> Vec2 {
         match self.phase {
+            Phase::Idle if self.hello_until.is_some() => Vec2::new(PILL_W, PILL_H),
             Phase::Idle => Vec2::splat(DOT),
             Phase::Listening | Phase::Transcribing | Phase::Working => Vec2::new(PILL_W, PILL_H),
             Phase::Asking => Vec2::new(CARD_W, 104.0),
@@ -460,10 +505,18 @@ impl App {
         }
         self.size = size;
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
-        if !self.dragged
-            && let Some(screen) = ctx.input(|i| i.viewport().monitor_size)
-        {
-            let pos = Pos2::new((screen.x - size.x) / 2.0, screen.y - size.y - 90.0);
+        if self.dragged {
+            return;
+        }
+        let screen = self.screen.or_else(|| {
+            ctx.input(|i| i.viewport().monitor_size)
+                .map(|s| egui::Rect::from_min_size(Pos2::ZERO, s))
+        });
+        if let Some(r) = screen {
+            let pos = Pos2::new(
+                r.left() + (r.width() - size.x) / 2.0,
+                r.bottom() - size.y - 90.0,
+            );
             ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos));
         }
     }
@@ -532,7 +585,10 @@ impl eframe::App for App {
         self.place(&ctx, size);
         ui.visuals_mut().override_text_color = Some(Color32::from_gray(235));
 
-        if self.phase == Phase::Idle {
+        if self.hello_until.is_some_and(|t| Instant::now() > t) {
+            self.hello_until = None;
+        }
+        if self.phase == Phase::Idle && self.hello_until.is_none() {
             self.draw_dot(ui);
             return;
         }
@@ -540,6 +596,7 @@ impl eframe::App for App {
             .show(ui, |ui| {
                 ui.set_min_size(size - Vec2::new(32.0, 20.0));
                 match self.phase {
+                    Phase::Idle => self.draw_hello(ui),
                     Phase::Listening | Phase::Transcribing | Phase::Working => self.draw_pill(ui),
                     Phase::Asking => self.draw_ask(ui),
                     _ => self.draw_card(ui),
@@ -581,6 +638,18 @@ impl App {
         }
         resp.on_hover_text(format!("localhand · {}", self.status))
             .context_menu(|ui| self.menu(ui));
+    }
+
+    fn draw_hello(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_centered(|ui| {
+            ui.label(RichText::new("●").color(Color32::from_rgb(120, 170, 255)));
+            let how = if self._hotkeys.is_some() {
+                "press ⌥Space to talk"
+            } else {
+                "click the dot to talk"
+            };
+            ui.label(RichText::new(format!("localhand is ready · {how}")).size(15.0));
+        });
     }
 
     fn draw_pill(&mut self, ui: &mut egui::Ui) {

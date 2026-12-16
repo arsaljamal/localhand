@@ -19,7 +19,7 @@ tempfile = "3.27.0"
 
 [features]
 # The desktop app: a window, the microphone and local speech-to-text.
-desktop = ["dep:eframe", "dep:cpal", "dep:whisper-rs", "dep:global-hotkey"]
+desktop = ["dep:eframe", "dep:cpal", "dep:whisper-rs", "dep:global-hotkey", "dep:core-graphics"]
 
 [[bin]]
 name = "localhand"
@@ -29,3 +29,6 @@ path = "src/main.rs"
 name = "localhand-desktop"
 path = "src/bin/desktop.rs"
 required-features = ["desktop"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = { version = "0.25.0", optional = true }
