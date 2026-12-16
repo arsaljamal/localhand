@@ -54,6 +54,19 @@ pub struct Tools<'a> {
 
 const MAX_OUTPUT: usize = 8000;
 
+/// Folders and files that hold keys and passwords; file tools refuse them.
+const SECRET_NAMES: &[&str] = &[
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".config",
+    ".kube",
+    ".docker",
+    ".netrc",
+    "Keychains",
+    ".git-credentials",
+];
+
 impl Tools<'_> {
     pub fn call(&mut self, name: &str, args: &Value) -> Outcome {
         match self.try_call(name, args) {
@@ -136,13 +149,24 @@ impl Tools<'_> {
         }
     }
 
-    /// Resolves a path inside the workspace, refusing anything outside it.
+    /// Resolves a path inside the workspace, refusing anything outside it
+    /// and folders that hold keys and secrets.
     fn inside(&self, rel: &str) -> Result<PathBuf> {
         let p = Path::new(rel);
         if p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
             bail!("{rel:?} is outside the workspace; use a path relative to it without ..");
         }
-        Ok(self.root.join(p))
+        let full = self.root.join(p);
+        let secret = full.components().any(|c| {
+            let n = c.as_os_str().to_string_lossy();
+            SECRET_NAMES.contains(&n.as_ref()) || n == ".env" || n.starts_with(".env.")
+        });
+        if secret {
+            bail!(
+                "{rel:?} is in a place that holds keys or secrets; localhand does not open those"
+            );
+        }
+        Ok(full)
     }
 }
 
@@ -221,6 +245,27 @@ mod tests {
         let o = t.call("run_command", &json!({"command": "ls notes"}));
         assert_eq!(o.text, "exit code 0\nx.txt\n");
         assert_eq!(t.call("list_dir", &json!({"path": "."})).text, "notes/");
+    }
+
+    #[test]
+    fn refuses_secret_places() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".ssh")).unwrap();
+        std::fs::write(dir.path().join(".ssh/id_ed25519"), "key").unwrap();
+        std::fs::write(dir.path().join(".env"), "TOKEN=x").unwrap();
+        let mut yes = Always(true, vec![]);
+        let mut t = Tools {
+            root: dir.path().into(),
+            approver: &mut yes,
+        };
+        for p in [".ssh/id_ed25519", ".ssh", ".env"] {
+            let tool = if p == ".ssh" { "list_dir" } else { "read_file" };
+            let o = t.call(tool, &json!({"path": p}));
+            assert!(
+                o.is_error && o.text.contains("keys or secrets"),
+                "{p}: {o:?}"
+            );
+        }
     }
 
     #[test]
