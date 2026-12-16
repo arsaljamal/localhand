@@ -1,0 +1,25 @@
+Cargo.toml
+  s_6208c722798bf1::t_06441fd0350938 22
+  s_6208c722798bf1::t_e97047d9f02e41 32-34
+src/bin/desktop.rs
+  s_6208c722798bf1::t_6a176e0d4d037e 28-60,141-143,207-208,227-232,475,508-519,588-591,599,643-652
+  s_6208c722798bf1::t_dc8c44c7895161 653-654
+Cargo.lock
+  s_6208c722798bf1::t_3a822b7d95c8aa 883-892,906-920,932-943,2190,3326,4823-4824
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d0569e0e4c7a533a8ed4f751b9bc2036ef30dfc6",
+  "prompts": {},
+  "sessions": {
+    "s_6208c722798bf1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8d29aa3a-3311-4db4-ae6c-98b4ce891645",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Arsal Jamal <arsaljamal2348@gmail.com>"
+    }
+  }
+}
