@@ -20,9 +20,18 @@ stop=Done turns=4 log=.localhand/runs/1797408275805.jsonl
 
 The log shows what it actually did: `list_dir .`, `list_dir notes`, `read_file notes/todo.txt`, then the answer. It never opened the second file in the folder, so its "why" is a guess. Making that visible, and holding back answers that rest on guesses, is the next step (see the roadmap).
 
-## Desktop app: talk to it
+## Desktop app: a pill you talk to
 
-`localhand-desktop` is a window where you speak or type a task, watch each step as it happens, and allow or refuse actions with a click or by saying **yes** or **no**. Answers are read aloud. All of it stays on your Mac:
+localhand lives as a small dot at the bottom of the screen, like Siri: always there, never in the way, no Dock icon.
+
+- **Press ⌥Space** anywhere (or click the dot) and speak. The dot becomes a pill with a live waveform; press ⌥Space again or **Send** when you are done.
+- While it works, the pill shows the current step ("📄 read notes/todo.txt").
+- Before writing a file or running a command it asks: **"May I …?"** Say yes or no, or click.
+- The answer appears in a card and is read aloud, then the card fades back to a dot. **Details** shows every step and its output.
+- **👍 / 👎 / Teach it** (say or type the answer you wanted) are saved with the run. That is how [localhand-model](https://github.com/arsaljamal/localhand-model) learns.
+- Right-click for settings (folder, model, speaking) and Quit. Drag it anywhere.
+
+All of it stays on your Mac:
 
 - the model runs in Ollama,
 - your voice is turned into text by [Whisper](https://github.com/ggerganov/whisper.cpp) (`base.en`) on the Mac's GPU,
