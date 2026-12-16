@@ -28,10 +28,17 @@ The log shows what it actually did: `list_dir .`, `list_dir notes`, `read_file n
 - your voice is turned into text by [Whisper](https://github.com/ggerganov/whisper.cpp) (`base.en`) on the Mac's GPU,
 - answers are spoken with macOS's built-in voice (`say`).
 
+Everything is on the [v0.2.0 release](https://github.com/arsaljamal/localhand/releases/tag/v0.2.0): the app for Apple Silicon Macs and the speech model.
+
 ```sh
 mkdir -p ~/.localhand/models
 curl -L -o ~/.localhand/models/ggml-base.en.bin \
-  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin   # 142 MB, once
+  https://github.com/arsaljamal/localhand/releases/download/v0.2.0/ggml-base.en.bin   # 142 MB, once
+```
+
+Then either unzip `localhand-macos-arm64.zip` from the release into Applications (it is not notarized, so the first time right-click it and choose Open), or build it yourself:
+
+```sh
 scripts/macos-app.sh        # builds localhand.app into ~/Applications (needs cmake)
 open ~/Applications/localhand.app
 ```
