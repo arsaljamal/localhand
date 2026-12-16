@@ -21,7 +21,7 @@ pub fn default_model_path() -> PathBuf {
 
 /// Records from the default microphone until stopped.
 pub struct Recorder {
-    stream: cpal::Stream,
+    stream: Option<cpal::Stream>,
     samples: Arc<Mutex<Vec<f32>>>,
     rate: u32,
 }
@@ -65,10 +65,36 @@ impl Recorder {
             .play()
             .map_err(|e| anyhow!("could not start the microphone: {e}"))?;
         Ok(Recorder {
-            stream,
+            stream: Some(stream),
             samples,
             rate,
         })
+    }
+
+    #[cfg(test)]
+    fn for_test(samples: Vec<f32>, rate: u32) -> Recorder {
+        Recorder {
+            stream: None,
+            samples: Arc::new(Mutex::new(samples)),
+            rate,
+        }
+    }
+
+    /// Loudness of the last `bars` slices of about 50 ms each, from 0 to 1,
+    /// for drawing a live waveform.
+    pub fn levels(&self, bars: usize) -> Vec<f32> {
+        let s = self.samples.lock().unwrap();
+        let slice = (self.rate as usize / 20).max(1);
+        let start = s.len().saturating_sub(slice * bars);
+        let mut out: Vec<f32> = s[start..]
+            .chunks(slice)
+            .map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt())
+            .map(|rms| (rms * 8.0).min(1.0))
+            .collect();
+        while out.len() < bars {
+            out.insert(0, 0.0);
+        }
+        out
     }
 
     /// Stops recording and returns 16 kHz mono audio.
@@ -155,6 +181,18 @@ pub fn speak(text: &str) -> Option<Child> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn levels_pad_and_scale() {
+        let r = Recorder::for_test(
+            vec![0.0; 800].into_iter().chain(vec![0.5; 800]).collect(),
+            16_000,
+        );
+        let l = r.levels(4);
+        assert_eq!(l.len(), 4);
+        assert_eq!(l[..2], [0.0, 0.0]);
+        assert_eq!(l[3], 1.0); // loud speech is capped at 1
+    }
 
     #[test]
     fn resample_halves_and_keeps_shape() {
