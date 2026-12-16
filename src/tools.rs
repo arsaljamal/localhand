@@ -1,0 +1,238 @@
+//! The tools the agent may use. Reading is free; anything that changes the
+//! machine (writing a file, running a command) needs a person's approval.
+//! File tools only work inside the folder localhand was started in.
+
+use anyhow::{Result, bail};
+use serde_json::{Value, json};
+use std::path::{Component, Path, PathBuf};
+use std::process::Command;
+
+use crate::model::ToolSpec;
+
+/// Asks a person whether an action may run.
+pub trait Approver {
+    fn approve(&mut self, action: &str) -> bool;
+}
+
+pub fn specs() -> Vec<ToolSpec> {
+    vec![
+        ToolSpec {
+            name: "list_dir",
+            description: "List files and folders in a folder inside the workspace.",
+            parameters: json!({"type": "object", "properties": {"path": {"type": "string", "description": "folder, relative to the workspace; . for the top"}}, "required": ["path"]}),
+        },
+        ToolSpec {
+            name: "read_file",
+            description: "Read a text file inside the workspace.",
+            parameters: json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}),
+        },
+        ToolSpec {
+            name: "write_file",
+            description: "Write a text file inside the workspace. A person must approve it.",
+            parameters: json!({"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}),
+        },
+        ToolSpec {
+            name: "run_command",
+            description: "Run a shell command in the workspace. A person must approve it. Output is cut to 8,000 characters.",
+            parameters: json!({"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}),
+        },
+    ]
+}
+
+/// The result of one tool call, and whether a person said no.
+#[derive(Debug, PartialEq)]
+pub struct Outcome {
+    pub text: String,
+    pub is_error: bool,
+    pub denied: bool,
+}
+
+pub struct Tools<'a> {
+    pub root: PathBuf,
+    pub approver: &'a mut dyn Approver,
+}
+
+const MAX_OUTPUT: usize = 8000;
+
+impl Tools<'_> {
+    pub fn call(&mut self, name: &str, args: &Value) -> Outcome {
+        match self.try_call(name, args) {
+            Ok(o) => o,
+            Err(e) => Outcome {
+                text: format!("error: {e:#}"),
+                is_error: true,
+                denied: false,
+            },
+        }
+    }
+
+    fn try_call(&mut self, name: &str, args: &Value) -> Result<Outcome> {
+        let arg = |k: &str| args.get(k).and_then(|v| v.as_str()).map(str::to_string);
+        let ok = |text: String| Outcome {
+            text,
+            is_error: false,
+            denied: false,
+        };
+        let denied = || {
+            Outcome { text: "The person did not approve this action. Do not retry it; continue without it or ask for another way.".into(), is_error: true, denied: true }
+        };
+        match name {
+            "list_dir" => {
+                let dir = self.inside(&arg("path").unwrap_or_else(|| ".".into()))?;
+                let mut names: Vec<String> = std::fs::read_dir(&dir)?
+                    .filter_map(|e| e.ok())
+                    .map(|e| {
+                        let n = e.file_name().to_string_lossy().to_string();
+                        if e.path().is_dir() { n + "/" } else { n }
+                    })
+                    .collect();
+                names.sort();
+                Ok(ok(names.join("\n")))
+            }
+            "read_file" => {
+                let path = self.inside(&arg("path").unwrap_or_default())?;
+                let text = std::fs::read_to_string(&path)?;
+                Ok(ok(cut(&text)))
+            }
+            "write_file" => {
+                let rel = arg("path").unwrap_or_default();
+                let path = self.inside(&rel)?;
+                let content = arg("content").unwrap_or_default();
+                if !self
+                    .approver
+                    .approve(&format!("write {} ({} bytes)", rel, content.len()))
+                {
+                    return Ok(denied());
+                }
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(&path, content)?;
+                Ok(ok(format!("wrote {rel}")))
+            }
+            "run_command" => {
+                let cmd = arg("command").unwrap_or_default();
+                if cmd.trim().is_empty() {
+                    bail!("command is empty");
+                }
+                if !self.approver.approve(&format!("run: {cmd}")) {
+                    return Ok(denied());
+                }
+                let out = Command::new("sh")
+                    .arg("-c")
+                    .arg(&cmd)
+                    .current_dir(&self.root)
+                    .output()?;
+                let mut text = format!("exit code {}\n", out.status.code().unwrap_or(-1));
+                text.push_str(&String::from_utf8_lossy(&out.stdout));
+                text.push_str(&String::from_utf8_lossy(&out.stderr));
+                Ok(Outcome {
+                    text: cut(&text),
+                    is_error: !out.status.success(),
+                    denied: false,
+                })
+            }
+            other => bail!("no tool named {other:?}"),
+        }
+    }
+
+    /// Resolves a path inside the workspace, refusing anything outside it.
+    fn inside(&self, rel: &str) -> Result<PathBuf> {
+        let p = Path::new(rel);
+        if p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
+            bail!("{rel:?} is outside the workspace; use a path relative to it without ..");
+        }
+        Ok(self.root.join(p))
+    }
+}
+
+fn cut(s: &str) -> String {
+    if s.len() <= MAX_OUTPUT {
+        return s.to_string();
+    }
+    let mut end = MAX_OUTPUT;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n… (cut, {} more bytes)", &s[..end], s.len() - end)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Always(bool, Vec<String>);
+    impl Approver for Always {
+        fn approve(&mut self, action: &str) -> bool {
+            self.1.push(action.to_string());
+            self.0
+        }
+    }
+
+    #[test]
+    fn stays_inside_the_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = Always(true, vec![]);
+        let mut t = Tools {
+            root: dir.path().into(),
+            approver: &mut a,
+        };
+        for p in ["../secret", "/etc/passwd", "a/../../b"] {
+            let o = t.call("read_file", &json!({"path": p}));
+            assert!(
+                o.is_error && o.text.contains("outside the workspace"),
+                "{p}: {o:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn writes_and_commands_need_approval() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut no = Always(false, vec![]);
+        let mut t = Tools {
+            root: dir.path().into(),
+            approver: &mut no,
+        };
+        assert!(
+            t.call("write_file", &json!({"path": "x.txt", "content": "hi"}))
+                .denied
+        );
+        assert!(t.call("run_command", &json!({"command": "touch y"})).denied);
+        assert!(!dir.path().join("x.txt").exists() && !dir.path().join("y").exists());
+        assert_eq!(no.1, vec!["write x.txt (2 bytes)", "run: touch y"]);
+
+        let mut yes = Always(true, vec![]);
+        let mut t = Tools {
+            root: dir.path().into(),
+            approver: &mut yes,
+        };
+        assert!(
+            !t.call(
+                "write_file",
+                &json!({"path": "notes/x.txt", "content": "hi"})
+            )
+            .is_error
+        );
+        assert_eq!(
+            t.call("read_file", &json!({"path": "notes/x.txt"})).text,
+            "hi"
+        );
+        let o = t.call("run_command", &json!({"command": "ls notes"}));
+        assert_eq!(o.text, "exit code 0\nx.txt\n");
+        assert_eq!(t.call("list_dir", &json!({"path": "."})).text, "notes/");
+    }
+
+    #[test]
+    fn reading_needs_no_approval() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "data").unwrap();
+        let mut no = Always(false, vec![]);
+        let mut t = Tools {
+            root: dir.path().into(),
+            approver: &mut no,
+        };
+        assert_eq!(t.call("read_file", &json!({"path": "a.txt"})).text, "data");
+        assert!(no.1.is_empty());
+    }
+}
