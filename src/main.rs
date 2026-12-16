@@ -72,6 +72,9 @@ fn run() -> Result<ExitCode> {
     let mut tools = Tools {
         root,
         approver: &mut approver,
+        memory: Some(localhand::memory::Memory {
+            dir: localhand::memory::Memory::default_dir(),
+        }),
     };
     let mut m = Ollama {
         base_url: ollama,

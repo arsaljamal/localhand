@@ -17,6 +17,11 @@ pub trait Approver {
 pub fn specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
+            name: "remember",
+            description: "Save a short fact about the user, their projects or their preferences, for all future conversations. Use it when the user tells you something about themselves or says remember. Write it about the user in the third person, e.g. 'The user's favourite drink is tea.'",
+            parameters: json!({"type": "object", "properties": {"note": {"type": "string", "description": "one short sentence"}}, "required": ["note"]}),
+        },
+        ToolSpec {
             name: "list_dir",
             description: "List files and folders in a folder inside the workspace.",
             parameters: json!({"type": "object", "properties": {"path": {"type": "string", "description": "folder, relative to the workspace; . for the top"}}, "required": ["path"]}),
@@ -50,6 +55,8 @@ pub struct Outcome {
 pub struct Tools<'a> {
     pub root: PathBuf,
     pub approver: &'a mut dyn Approver,
+    /// Where `remember` writes; None turns memory off.
+    pub memory: Option<crate::memory::Memory>,
 }
 
 const MAX_OUTPUT: usize = 8000;
@@ -146,6 +153,17 @@ impl Tools<'_> {
                     denied: false,
                 })
             }
+            "remember" => {
+                let note = arg("note").unwrap_or_default();
+                if note.trim().is_empty() {
+                    bail!("note is empty");
+                }
+                let Some(m) = &self.memory else {
+                    bail!("memory is turned off")
+                };
+                m.remember(&note)?;
+                Ok(ok(format!("remembered: {}", note.trim())))
+            }
             other => bail!("no tool named {other:?}"),
         }
     }
@@ -201,6 +219,7 @@ mod tests {
         let mut t = Tools {
             root: dir.path().into(),
             approver: &mut a,
+            memory: None,
         };
         for p in ["../secret", "/etc/passwd", "a/../../b"] {
             let o = t.call("read_file", &json!({"path": p}));
@@ -218,6 +237,7 @@ mod tests {
         let mut t = Tools {
             root: dir.path().into(),
             approver: &mut no,
+            memory: None,
         };
         assert!(
             t.call("write_file", &json!({"path": "x.txt", "content": "hi"}))
@@ -231,6 +251,7 @@ mod tests {
         let mut t = Tools {
             root: dir.path().into(),
             approver: &mut yes,
+            memory: None,
         };
         assert!(
             !t.call(
@@ -258,6 +279,7 @@ mod tests {
         let mut t = Tools {
             root: dir.path().into(),
             approver: &mut yes,
+            memory: None,
         };
         for p in [".ssh/id_ed25519", ".ssh", ".env"] {
             let tool = if p == ".ssh" { "list_dir" } else { "read_file" };
@@ -270,6 +292,24 @@ mod tests {
     }
 
     #[test]
+    fn remember_writes_a_note_without_approval() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut no = Always(false, vec![]);
+        let memory = crate::memory::Memory {
+            dir: dir.path().join("mem"),
+        };
+        let mut t = Tools {
+            root: dir.path().into(),
+            approver: &mut no,
+            memory: Some(memory.clone()),
+        };
+        let o = t.call("remember", &json!({"note": "Arsal prefers short answers"}));
+        assert!(!o.is_error, "{o:?}");
+        assert!(memory.load().contains("Arsal prefers short answers"));
+        assert!(no.1.is_empty(), "remembering must not ask");
+    }
+
+    #[test]
     fn reading_needs_no_approval() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.txt"), "data").unwrap();
@@ -277,6 +317,7 @@ mod tests {
         let mut t = Tools {
             root: dir.path().into(),
             approver: &mut no,
+            memory: None,
         };
         assert_eq!(t.call("read_file", &json!({"path": "a.txt"})).text, "data");
         assert!(no.1.is_empty());

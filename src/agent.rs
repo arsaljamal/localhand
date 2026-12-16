@@ -45,6 +45,22 @@ impl Default for Limits {
     }
 }
 
+/// Removes chat-template tags a small model sometimes leaks into its answer.
+fn clean_answer(text: &str) -> String {
+    let mut t = text.to_string();
+    for tag in [
+        "<tool_response>",
+        "</tool_response>",
+        "<tool_call>",
+        "</tool_call>",
+        "<think>",
+        "</think>",
+    ] {
+        t = t.replace(tag, "");
+    }
+    t.trim().to_string()
+}
+
 pub fn run(
     model: &mut dyn Model,
     tools: &mut Tools,
@@ -52,7 +68,16 @@ pub fn run(
     limits: &Limits,
     log: &mut Log,
 ) -> RunResult {
-    let mut messages = vec![Message::new("system", SYSTEM), Message::new("user", task)];
+    let mut system = SYSTEM.to_string();
+    if let Some(m) = &tools.memory {
+        system.push_str("\nWhen the user tells you a fact about themselves or asks you to remember something, call remember.");
+        let notes = m.load();
+        if !notes.is_empty() {
+            system.push_str("\n\nWhat you know about the user (your memory):\n");
+            system.push_str(&notes);
+        }
+    }
+    let mut messages = vec![Message::new("system", &system), Message::new("user", task)];
     let specs = specs();
     log.event("task", json!({"task": task}));
     let (mut last, mut repeats) = (String::new(), 0);
@@ -84,7 +109,7 @@ pub fn run(
             return RunResult {
                 stop: Stop::Done,
                 turns: turn,
-                answer: reply.content,
+                answer: clean_answer(&reply.content),
                 error: None,
             };
         }
@@ -194,6 +219,7 @@ mod tests {
         let mut tools = Tools {
             root: dir.path().into(),
             approver: &mut yes,
+            memory: None,
         };
         let r = run(
             &mut model,
@@ -226,6 +252,11 @@ mod tests {
     }
 
     #[test]
+    fn leaked_template_tags_are_removed() {
+        assert_eq!(clean_answer("Done.\n</tool_response>\n"), "Done.");
+    }
+
+    #[test]
     fn repeating_the_same_call_stops_the_run() {
         let (dir, mut log) = setup();
         let same = call("read_file", json!({"path": "todo.txt"}));
@@ -237,6 +268,7 @@ mod tests {
         let mut tools = Tools {
             root: dir.path().into(),
             approver: &mut yes,
+            memory: None,
         };
         let r = run(&mut model, &mut tools, "loop", &Limits::default(), &mut log);
         assert_eq!(r.stop, Stop::Stuck);
@@ -249,6 +281,7 @@ mod tests {
         let mut tools = Tools {
             root: dir.path().into(),
             approver: &mut yes,
+            memory: None,
         };
         let mut broken = Script {
             replies: vec![],

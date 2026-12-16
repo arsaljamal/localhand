@@ -56,6 +56,12 @@ open ~/Applications/localhand.app
 
 The app starts in `~/localhand`; change the folder at the top. The first time you press **Talk**, macOS asks for microphone access.
 
+## Memory and hearing
+
+- **Memory:** notes about you live in `~/.localhand/memory/*.md` and are read before every answer. Say "remember that…" and it saves a note (`remember` tool, no approval needed; it only writes there). Edit the notes by hand any time.
+- **Hearing fix:** Whisper mishears names. Unknown words close to one of yours are corrected ("Lachlven" → localhand); real English words are never changed.
+- How localhand will keep learning: [docs/learning-plan.md](docs/learning-plan.md).
+
 ## Install
 
 ```sh

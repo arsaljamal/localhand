@@ -381,6 +381,9 @@ impl App {
             let mut tools = Tools {
                 root,
                 approver: &mut approver,
+                memory: Some(localhand::memory::Memory {
+                    dir: localhand::memory::Memory::default_dir(),
+                }),
             };
             let mut m = Ollama {
                 base_url: "http://localhost:11434".into(),
@@ -507,8 +510,10 @@ impl App {
         }
     }
 
-    fn heard(&mut self, text: String) {
-        trace(&format!("heard: {text:?}"));
+    fn heard(&mut self, raw: String) {
+        // Fix names Whisper mishears ("Lachlven" -> "localhand").
+        let text = localhand::words::correct(&raw, &[]);
+        trace(&format!("heard: {raw:?} -> {text:?}"));
         if text.is_empty() {
             if self.view.phase == Phase::Transcribing {
                 self.view.phase = Phase::Idle;
