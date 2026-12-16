@@ -16,7 +16,7 @@ after that our own.
    tools (read the file, run the tests). Only proven answers are kept: a model
    that learns from its own unchecked answers learns its own mistakes.
 4. **Train at night.** A small LoRA update to its own model
-   ([localhand-model](https://github.com/arsaljamal/localhand-model)) from proven
+   (kept private) from proven
    answers and your corrections.
 5. **Keep only improvements.** Each new version is scored on the real-task test
    set; if it scores lower, it is thrown away.
