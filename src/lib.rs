@@ -5,3 +5,5 @@ pub mod agent;
 pub mod log;
 pub mod model;
 pub mod tools;
+#[cfg(feature = "desktop")]
+pub mod voice;

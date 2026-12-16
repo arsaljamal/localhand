@@ -6,11 +6,14 @@ use serde_json::{Value, json};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::Sender;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct Log {
     path: PathBuf,
     file: File,
+    /// Also sends every event here, for a live view such as the desktop app.
+    sink: Option<Sender<Value>>,
 }
 
 fn now_ms() -> u128 {
@@ -29,7 +32,17 @@ impl Log {
             .create_new(true)
             .append(true)
             .open(&path)?;
-        Ok(Log { path, file })
+        Ok(Log {
+            path,
+            file,
+            sink: None,
+        })
+    }
+
+    /// Sends a copy of every event to `sink` as well as the file.
+    pub fn with_sink(mut self, sink: Sender<Value>) -> Log {
+        self.sink = Some(sink);
+        self
     }
 
     pub fn path(&self) -> &Path {
@@ -44,6 +57,9 @@ impl Log {
         }
         if let Err(e) = writeln!(self.file, "{data}") {
             eprintln!("localhand: could not write the run log: {e}");
+        }
+        if let Some(s) = &self.sink {
+            let _ = s.send(data);
         }
     }
 }

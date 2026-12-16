@@ -20,6 +20,24 @@ stop=Done turns=4 log=.localhand/runs/1797408275805.jsonl
 
 The log shows what it actually did: `list_dir .`, `list_dir notes`, `read_file notes/todo.txt`, then the answer. It never opened the second file in the folder, so its "why" is a guess. Making that visible, and holding back answers that rest on guesses, is the next step (see the roadmap).
 
+## Desktop app: talk to it
+
+`localhand-desktop` is a window where you speak or type a task, watch each step as it happens, and allow or refuse actions with a click or by saying **yes** or **no**. Answers are read aloud. All of it stays on your Mac:
+
+- the model runs in Ollama,
+- your voice is turned into text by [Whisper](https://github.com/ggerganov/whisper.cpp) (`base.en`) on the Mac's GPU,
+- answers are spoken with macOS's built-in voice (`say`).
+
+```sh
+mkdir -p ~/.localhand/models
+curl -L -o ~/.localhand/models/ggml-base.en.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin   # 142 MB, once
+scripts/macos-app.sh        # builds localhand.app into ~/Applications (needs cmake)
+open ~/Applications/localhand.app
+```
+
+The app starts in `~/localhand`; change the folder at the top. The first time you press **Talk**, macOS asks for microphone access.
+
 ## Install
 
 ```sh
@@ -36,6 +54,8 @@ cargo install --git https://github.com/arsaljamal/localhand
 | `list_dir`, `read_file` | no |
 | `write_file` | yes |
 | `run_command` (output cut to 8,000 characters) | yes |
+
+File tools never open places that hold keys or secrets (`.ssh`, `.aws`, `.gnupg`, `.config`, `.kube`, `.docker`, `.env` files, Keychains), even inside the folder.
 
 A run stops when the model answers (`done`), at the turn limit (`max_turns`), when it repeats the same tool call three times (`stuck`) or when the model fails (`model_error`).
 
