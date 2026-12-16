@@ -204,6 +204,7 @@ impl App {
         std::thread::spawn(move || {
             let memory = localhand::memory::Memory {
                 dir: localhand::memory::Memory::default_dir(),
+                search: Some("http://localhost:11434".into()),
             };
             let system = localhand::agent::system_prompt(Some(&memory));
             let m = Ollama {
@@ -404,6 +405,7 @@ impl App {
                 approver: &mut approver,
                 memory: Some(localhand::memory::Memory {
                     dir: localhand::memory::Memory::default_dir(),
+                    search: Some("http://localhost:11434".into()),
                 }),
             };
             let mut m = Ollama {

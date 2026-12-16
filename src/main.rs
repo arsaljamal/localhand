@@ -28,6 +28,16 @@ enum Cmd {
         #[arg(long, default_value_t = 20)]
         max_turns: usize,
     },
+    /// Shrink one day's tasks into a short summary in memory (default: today).
+    Summarize {
+        /// Day as YYYY-MM-DD.
+        #[arg(long)]
+        day: Option<String>,
+        #[arg(long, default_value = "qwen3:8b")]
+        model: String,
+        #[arg(long, default_value = "http://localhost:11434")]
+        ollama: String,
+    },
 }
 
 /// Asks at the terminal. With no terminal (cron, CI) the answer is no.
@@ -60,12 +70,15 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<ExitCode> {
-    let Cmd::Run {
-        task,
-        model,
-        ollama,
-        max_turns,
-    } = Cli::parse().cmd;
+    let (task, model, ollama, max_turns) = match Cli::parse().cmd {
+        Cmd::Run {
+            task,
+            model,
+            ollama,
+            max_turns,
+        } => (task, model, ollama, max_turns),
+        Cmd::Summarize { day, model, ollama } => return summarize(day, model, ollama),
+    };
     let root = std::env::current_dir()?;
     let mut log = Log::create(&root)?;
     let mut approver = Terminal;
@@ -74,6 +87,7 @@ fn run() -> Result<ExitCode> {
         approver: &mut approver,
         memory: Some(localhand::memory::Memory {
             dir: localhand::memory::Memory::default_dir(),
+            search: Some("http://localhost:11434".into()),
         }),
     };
     let mut m = Ollama {
@@ -103,4 +117,38 @@ fn run() -> Result<ExitCode> {
     } else {
         ExitCode::from(1)
     })
+}
+
+/// Writes days/<day>.md from that day's raw events, using the local model.
+fn summarize(day: Option<String>, model: String, ollama: String) -> Result<ExitCode> {
+    use localhand::model::{Message, Model};
+    use localhand::recall;
+    let memory = localhand::memory::Memory {
+        dir: localhand::memory::Memory::default_dir(),
+        search: None,
+    };
+    let day = day.unwrap_or_else(|| recall::date(recall::today()));
+    let events = recall::events_of(&memory, &day);
+    if events.is_empty() {
+        eprintln!("no events on {day}; nothing to summarise");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let prompt = format!(
+        "Below is what the user asked their assistant on {day}, and its answers.\n\
+         Write at most {} short bullet points (at most one per line below) saying what the user asked or worked on.\n\
+         Use only what is written below; do not add decisions, plans or details that are not there.\n\
+         Write about \"the user\" in the third person. Leave out passwords, keys and tokens. Only the bullets.\n\n{}",
+        events.len().min(6),
+        events.join("\n")
+    );
+    let mut m = Ollama {
+        base_url: ollama,
+        model,
+    };
+    let reply = m.chat(&[Message::new("user", prompt)], &[])?;
+    let text = reply.content.replace("</think>", "").replace("<think>", "");
+    let path = recall::save_summary(&memory, &day, text.trim())?;
+    println!("{}", text.trim());
+    eprintln!("\nsaved {} ({} events)", path.display(), events.len());
+    Ok(ExitCode::SUCCESS)
 }

@@ -58,6 +58,7 @@ The app starts in `~/localhand`; change the folder at the top. The first time yo
 
 ## Memory and hearing
 
+- **Memory in three levels:** every finished task is saved as today's event (kept 7 days); `localhand summarize` shrinks a day into a summary; `remember` keeps permanent facts. Only `about-you.md` goes into every prompt; the rest is **searched by meaning** (local nomic-embed-text) and the closest notes, plus your latest questions, travel with each question. The start of the prompt stays fixed, so the model keeps reusing its work on it.
 - **Memory:** notes about you live in `~/.localhand/memory/*.md` and are read before every answer. Say "remember that…" and it saves a note (`remember` tool, no approval needed; it only writes there). Edit the notes by hand any time.
 - **Hearing fix:** Whisper mishears names. Unknown words close to one of yours are corrected ("Lachlven" → localhand); real English words are never changed.
 - How localhand will keep learning: [docs/learning-plan.md](docs/learning-plan.md).

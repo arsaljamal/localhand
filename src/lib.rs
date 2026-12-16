@@ -5,6 +5,7 @@ pub mod agent;
 pub mod log;
 pub mod memory;
 pub mod model;
+pub mod recall;
 pub mod tools;
 #[cfg(feature = "desktop")]
 pub mod voice;
