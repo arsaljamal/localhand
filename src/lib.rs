@@ -1,0 +1,7 @@
+//! localhand: a helping hand that runs on your own computer, with a local
+//! model. It reads freely, asks before it changes anything, and logs every step.
+
+pub mod agent;
+pub mod log;
+pub mod model;
+pub mod tools;

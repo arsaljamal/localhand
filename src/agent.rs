@@ -1,0 +1,277 @@
+//! The agent loop: ask the model, run the tools it asks for, repeat until it
+//! answers, hits a limit or gets stuck. Every step goes to the run log.
+
+use crate::log::Log;
+use crate::model::{Message, Model};
+use crate::tools::{Tools, specs};
+use serde::Serialize;
+use serde_json::json;
+
+const SYSTEM: &str = "You are localhand, a careful assistant running on the user's own computer.
+Use the tools to look before you answer. Reading files is free; writing files and running commands
+need the user's approval, so ask for them only when needed, one at a time.
+If the user says no to an action, do not repeat it.
+Say plainly what you checked and what you are guessing. Finish with a short answer.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stop {
+    Done,
+    MaxTurns,
+    Stuck,
+    ModelError,
+}
+
+pub struct RunResult {
+    pub stop: Stop,
+    pub turns: usize,
+    pub answer: String,
+    pub error: Option<String>,
+}
+
+pub struct Limits {
+    pub max_turns: usize,
+    /// The same tool call this many times in a row ends the run.
+    pub max_repeats: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            max_turns: 20,
+            max_repeats: 3,
+        }
+    }
+}
+
+pub fn run(
+    model: &mut dyn Model,
+    tools: &mut Tools,
+    task: &str,
+    limits: &Limits,
+    log: &mut Log,
+) -> RunResult {
+    let mut messages = vec![Message::new("system", SYSTEM), Message::new("user", task)];
+    let specs = specs();
+    log.event("task", json!({"task": task}));
+    let (mut last, mut repeats) = (String::new(), 0);
+
+    for turn in 1..=limits.max_turns {
+        let reply = match model.chat(&messages, &specs) {
+            Ok(r) => r,
+            Err(e) => {
+                log.event(
+                    "stop",
+                    json!({"turn": turn, "reason": "model_error", "error": format!("{e:#}")}),
+                );
+                return RunResult {
+                    stop: Stop::ModelError,
+                    turns: turn,
+                    answer: String::new(),
+                    error: Some(format!("{e:#}")),
+                };
+            }
+        };
+        log.event(
+            "model",
+            json!({"turn": turn, "content": reply.content, "tool_calls": reply.tool_calls}),
+        );
+        messages.push(reply.clone());
+
+        if reply.tool_calls.is_empty() {
+            log.event("stop", json!({"turn": turn, "reason": "done"}));
+            return RunResult {
+                stop: Stop::Done,
+                turns: turn,
+                answer: reply.content,
+                error: None,
+            };
+        }
+        for call in &reply.tool_calls {
+            let key = format!("{}{}", call.function.name, call.function.arguments);
+            if key == last {
+                repeats += 1;
+            } else {
+                (last, repeats) = (key, 1);
+            }
+            if repeats >= limits.max_repeats {
+                log.event(
+                    "stop",
+                    json!({"turn": turn, "reason": "stuck", "tool": call.function.name}),
+                );
+                return RunResult {
+                    stop: Stop::Stuck,
+                    turns: turn,
+                    answer: String::new(),
+                    error: Some(format!(
+                        "{} was called {} times in a row with the same input",
+                        call.function.name, repeats
+                    )),
+                };
+            }
+            let out = tools.call(&call.function.name, &call.function.arguments);
+            log.event(
+                "tool",
+                json!({"turn": turn, "name": call.function.name, "args": call.function.arguments,
+                       "denied": out.denied, "is_error": out.is_error, "result": out.text}),
+            );
+            let mut m = Message::new("tool", out.text);
+            m.tool_name = Some(call.function.name.clone());
+            messages.push(m);
+        }
+    }
+    log.event(
+        "stop",
+        json!({"turn": limits.max_turns, "reason": "max_turns"}),
+    );
+    RunResult {
+        stop: Stop::MaxTurns,
+        turns: limits.max_turns,
+        answer: String::new(),
+        error: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{FunctionCall, ToolCall, ToolSpec};
+    use crate::tools::Approver;
+    use anyhow::Result;
+    use serde_json::Value;
+
+    /// Replays fixed replies and records what it was sent.
+    struct Script {
+        replies: Vec<Message>,
+        seen: Vec<Vec<Message>>,
+    }
+    impl Model for Script {
+        fn chat(&mut self, m: &[Message], _: &[ToolSpec]) -> Result<Message> {
+            self.seen.push(m.to_vec());
+            if self.replies.is_empty() {
+                anyhow::bail!("no more scripted replies");
+            }
+            Ok(self.replies.remove(0))
+        }
+    }
+    struct Yes;
+    impl Approver for Yes {
+        fn approve(&mut self, _: &str) -> bool {
+            true
+        }
+    }
+
+    fn call(name: &str, args: Value) -> Message {
+        let mut m = Message::new("assistant", "");
+        m.tool_calls = vec![ToolCall {
+            function: FunctionCall {
+                name: name.into(),
+                arguments: args,
+            },
+        }];
+        m
+    }
+
+    fn setup() -> (tempfile::TempDir, Log) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("todo.txt"), "buy milk").unwrap();
+        let log = Log::create(dir.path()).unwrap();
+        (dir, log)
+    }
+
+    #[test]
+    fn reads_then_answers_and_logs_every_step() {
+        let (dir, mut log) = setup();
+        let mut model = Script {
+            replies: vec![
+                call("read_file", json!({"path": "todo.txt"})),
+                Message::new("assistant", "One item: buy milk."),
+            ],
+            seen: vec![],
+        };
+        let mut yes = Yes;
+        let mut tools = Tools {
+            root: dir.path().into(),
+            approver: &mut yes,
+        };
+        let r = run(
+            &mut model,
+            &mut tools,
+            "What is on my list?",
+            &Limits::default(),
+            &mut log,
+        );
+
+        assert_eq!(
+            (r.stop, r.turns, r.answer.as_str()),
+            (Stop::Done, 2, "One item: buy milk.")
+        );
+        let last = model.seen[1].last().unwrap();
+        assert_eq!(
+            (last.role.as_str(), last.content.as_str()),
+            ("tool", "buy milk")
+        );
+        let lines = std::fs::read_to_string(log.path()).unwrap();
+        let kinds: Vec<String> = lines
+            .lines()
+            .map(|l| {
+                serde_json::from_str::<Value>(l).unwrap()["kind"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(kinds, ["task", "model", "tool", "model", "stop"]);
+    }
+
+    #[test]
+    fn repeating_the_same_call_stops_the_run() {
+        let (dir, mut log) = setup();
+        let same = call("read_file", json!({"path": "todo.txt"}));
+        let mut model = Script {
+            replies: vec![same.clone(), same.clone(), same],
+            seen: vec![],
+        };
+        let mut yes = Yes;
+        let mut tools = Tools {
+            root: dir.path().into(),
+            approver: &mut yes,
+        };
+        let r = run(&mut model, &mut tools, "loop", &Limits::default(), &mut log);
+        assert_eq!(r.stop, Stop::Stuck);
+    }
+
+    #[test]
+    fn model_failure_and_turn_limit() {
+        let (dir, mut log) = setup();
+        let mut yes = Yes;
+        let mut tools = Tools {
+            root: dir.path().into(),
+            approver: &mut yes,
+        };
+        let mut broken = Script {
+            replies: vec![],
+            seen: vec![],
+        };
+        assert_eq!(
+            run(&mut broken, &mut tools, "x", &Limits::default(), &mut log).stop,
+            Stop::ModelError
+        );
+
+        let mut busy = Script {
+            replies: vec![
+                call("list_dir", json!({"path": "."})),
+                call("read_file", json!({"path": "todo.txt"})),
+            ],
+            seen: vec![],
+        };
+        let lim = Limits {
+            max_turns: 2,
+            max_repeats: 3,
+        };
+        assert_eq!(
+            run(&mut busy, &mut tools, "x", &lim, &mut log).stop,
+            Stop::MaxTurns
+        );
+    }
+}
