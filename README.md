@@ -30,7 +30,7 @@ localhand lives as a small glowing dot above the Dock, like Siri: always there, 
 - While it works, the pill shows the current step ("📄 read notes/todo.txt").
 - Before writing a file or running a command it asks: **"May I …?"** Say yes or no, or click.
 - The answer appears in a card and is read aloud, then the card fades back to a dot. **Details** shows every step and its output.
-- **👍 / 👎 / Teach it** (say or type the answer you wanted) are saved with the run. That is how [localhand-model](https://github.com/arsaljamal/localhand-model) learns.
+- **👍 / 👎 / Teach it** (say or type the answer you wanted) are saved with the run. That is how its own (private) model learns.
 - Right-click for settings (folder, model, speaking) and Quit. Drag it anywhere.
 
 All of it stays on your Mac:
