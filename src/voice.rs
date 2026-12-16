@@ -8,6 +8,9 @@ use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
+/// Words to expect, so Whisper spells them right.
+const VOCABULARY: &str = "Claude, localhand, repovet, grasp, aisle, Drill Down, Rust, Go, GitHub, LinkedIn, Ollama, Qwen, Arsal.";
+
 /// Whisper wants 16 kHz mono audio.
 pub const WHISPER_RATE: u32 = 16_000;
 
@@ -162,6 +165,8 @@ impl Transcriber {
         params.set_print_timestamps(false);
         params.set_no_context(true);
         params.set_suppress_blank(true);
+        // Names Whisper would otherwise mishear ("Claude" as "the Lord").
+        params.set_initial_prompt(VOCABULARY);
         state
             .full(params, audio)
             .map_err(|e| anyhow!("transcribing: {e}"))?;

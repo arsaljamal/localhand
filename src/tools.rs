@@ -94,6 +94,7 @@ impl Tools<'_> {
                 let dir = self.inside(&arg("path").unwrap_or_else(|| ".".into()))?;
                 let mut names: Vec<String> = std::fs::read_dir(&dir)?
                     .filter_map(|e| e.ok())
+                    .filter(|e| e.file_name() != ".localhand") // its own run logs
                     .map(|e| {
                         let n = e.file_name().to_string_lossy().to_string();
                         if e.path().is_dir() { n + "/" } else { n }
