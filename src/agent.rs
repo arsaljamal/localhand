@@ -61,15 +61,12 @@ fn clean_answer(text: &str) -> String {
     t.trim().to_string()
 }
 
-pub fn run(
-    model: &mut dyn Model,
-    tools: &mut Tools,
-    task: &str,
-    limits: &Limits,
-    log: &mut Log,
-) -> RunResult {
+/// The system prompt: instructions plus the person's memory notes. It is the
+/// same for every request until the memory changes, so the model can reuse
+/// its work on it (see `Ollama::warm`).
+pub fn system_prompt(memory: Option<&crate::memory::Memory>) -> String {
     let mut system = SYSTEM.to_string();
-    if let Some(m) = &tools.memory {
+    if let Some(m) = memory {
         system.push_str("\nWhen the user tells you a fact about themselves or asks you to remember something, call remember.");
         let notes = m.load();
         if !notes.is_empty() {
@@ -77,6 +74,17 @@ pub fn run(
             system.push_str(&notes);
         }
     }
+    system
+}
+
+pub fn run(
+    model: &mut dyn Model,
+    tools: &mut Tools,
+    task: &str,
+    limits: &Limits,
+    log: &mut Log,
+) -> RunResult {
+    let system = system_prompt(tools.memory.as_ref());
     let mut messages = vec![Message::new("system", &system), Message::new("user", task)];
     let specs = specs();
     log.event("task", json!({"task": task}));

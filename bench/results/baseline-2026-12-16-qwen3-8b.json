@@ -1,0 +1,94 @@
+{
+ "model": "qwen3:8b",
+ "date": "2026-12-16",
+ "machine": "Apple M4 Pro, 24 GB",
+ "cold_start": {
+  "wall_s": 3.835,
+  "load_s": 3.552,
+  "prompt_tokens": 22,
+  "prompt_s": 0.097,
+  "gen_tokens": 8,
+  "gen_s": 0.182,
+  "first_word_s": 3.649
+ },
+ "memory_mb_loaded": 7457,
+ "short_prompt": {
+  "runs": 5,
+  "median_first_word_s": 0.059,
+  "median_prompt_tokens": 25,
+  "median_prompt_tok_per_s": 431.0,
+  "median_gen_tok_per_s": 48.2,
+  "median_wall_s": 0.23
+ },
+ "localhand_prompt_same_question": {
+  "runs": 5,
+  "median_first_word_s": 0.025,
+  "median_prompt_tokens": 524,
+  "median_prompt_tok_per_s": 20960.0,
+  "median_gen_tok_per_s": 41.3,
+  "median_wall_s": 1.577
+ },
+ "localhand_prompt_new_question": {
+  "runs": 5,
+  "median_first_word_s": 0.105,
+  "median_prompt_tokens": 524,
+  "median_prompt_tok_per_s": 5038.5,
+  "median_gen_tok_per_s": 42.4,
+  "median_wall_s": 0.346
+ },
+ "localhand_prompt_rows": [
+  {
+   "wall_s": 1.59,
+   "load_s": 0.002,
+   "prompt_tokens": 524,
+   "prompt_s": 0.026,
+   "gen_tokens": 64,
+   "gen_s": 1.552,
+   "first_word_s": 0.028
+  },
+  {
+   "wall_s": 0.309,
+   "load_s": 0.001,
+   "prompt_tokens": 527,
+   "prompt_s": 0.099,
+   "gen_tokens": 9,
+   "gen_s": 0.206,
+   "first_word_s": 0.099
+  },
+  {
+   "wall_s": 0.593,
+   "load_s": 0.001,
+   "prompt_tokens": 524,
+   "prompt_s": 0.104,
+   "gen_tokens": 20,
+   "gen_s": 0.484,
+   "first_word_s": 0.105
+  },
+  {
+   "wall_s": 0.346,
+   "load_s": 0.001,
+   "prompt_tokens": 524,
+   "prompt_s": 0.106,
+   "gen_tokens": 10,
+   "gen_s": 0.236,
+   "first_word_s": 0.106
+  },
+  {
+   "wall_s": 0.27,
+   "load_s": 0.001,
+   "prompt_tokens": 523,
+   "prompt_s": 0.105,
+   "gen_tokens": 7,
+   "gen_s": 0.159,
+   "first_word_s": 0.106
+  }
+ ],
+ "localhand_prompt_uncached": {
+  "runs": 5,
+  "median_first_word_s": 1.271,
+  "median_prompt_tokens": 546,
+  "median_prompt_tok_per_s": 429.9,
+  "median_gen_tok_per_s": 42.1,
+  "median_wall_s": 2.817
+ }
+}

@@ -198,6 +198,27 @@ impl App {
                 let _ = r.stop();
             }
         });
+        // Load the model and read the instructions and memory into it now, so
+        // the first question does not wait for a cold start (measured 3.5-5.5 s).
+        let warm_model = "qwen3:8b".to_string();
+        std::thread::spawn(move || {
+            let memory = localhand::memory::Memory {
+                dir: localhand::memory::Memory::default_dir(),
+            };
+            let system = localhand::agent::system_prompt(Some(&memory));
+            let m = Ollama {
+                base_url: "http://localhost:11434".into(),
+                model: warm_model,
+            };
+            let msgs = [
+                localhand::model::Message::new("system", system),
+                localhand::model::Message::new("user", "hello"),
+            ];
+            match m.warm(&msgs, &localhand::tools::specs()) {
+                Ok(()) => trace("model warmed"),
+                Err(e) => trace(&format!("warm-up failed: {e:#}")),
+            }
+        });
         // A heartbeat: timers, animation and click-through keep working in the background.
         let beat = ctx.clone();
         std::thread::spawn(move || {
