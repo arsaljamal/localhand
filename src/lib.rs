@@ -2,6 +2,7 @@
 //! model. It reads freely, asks before it changes anything, and logs every step.
 
 pub mod agent;
+pub mod engine;
 pub mod journal;
 pub mod log;
 pub mod memory;
