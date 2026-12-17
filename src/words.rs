@@ -49,7 +49,9 @@ fn distance(a: &str, b: &str) -> usize {
 /// The vocabulary word this unknown word was probably meant to be.
 fn closest(word: &str, extra: &[String]) -> Option<String> {
     let w = word.to_lowercase();
-    if w.chars().count() < 4 || ENGLISH.contains(&w) {
+    // Without a dictionary we cannot tell a misheard name from a real word,
+    // so nothing is changed (only split names are joined, in `correct`).
+    if ENGLISH.is_empty() || w.chars().count() < 4 || ENGLISH.contains(&w) {
         return None;
     }
     let all = VOCABULARY
@@ -122,6 +124,15 @@ mod tests {
 
     #[test]
     fn fixes_misheard_names() {
+        if ENGLISH.is_empty() {
+            eprintln!("no /usr/share/dict/words on this machine: spelling fixes are off by design");
+            assert_eq!(correct("my Lachlven folder", &[]), "my Lachlven folder");
+            assert_eq!(
+                correct("open local hand please", &[]),
+                "open localhand please"
+            );
+            return;
+        }
         assert_eq!(
             correct("What files are in my Lachlven project folder?", &[]),
             "What files are in my localhand project folder?"
@@ -144,6 +155,9 @@ mod tests {
 
     #[test]
     fn learns_extra_words() {
+        if ENGLISH.is_empty() {
+            return;
+        }
         assert_eq!(
             correct("open Hungrybox", &["HungryBox".into()]),
             "open HungryBox"
