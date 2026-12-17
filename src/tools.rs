@@ -28,8 +28,13 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "read_file",
-            description: "Read a text file inside the workspace.",
-            parameters: json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}),
+            description: "Read a text file inside the workspace. Long files are cut; pass start_line to read further on.",
+            parameters: json!({"type": "object", "properties": {"path": {"type": "string"}, "start_line": {"type": "integer", "description": "first line to read, from 1"}}, "required": ["path"]}),
+        },
+        ToolSpec {
+            name: "search",
+            description: "Find lines that match a pattern (case-insensitive regular expression) in all text files under a folder. Returns file:line: text. Use it to find something in long files or many files.",
+            parameters: json!({"type": "object", "properties": {"pattern": {"type": "string"}, "path": {"type": "string", "description": "folder or file to search; . for everything"}}, "required": ["pattern"]}),
         },
         ToolSpec {
             name: "write_file",
@@ -60,6 +65,7 @@ pub struct Tools<'a> {
 }
 
 const MAX_OUTPUT: usize = 8000;
+const MAX_HITS: usize = 50;
 
 /// Folders and files that hold keys and passwords; file tools refuse them.
 const SECRET_NAMES: &[&str] = &[
@@ -113,6 +119,57 @@ impl Tools<'_> {
             "read_file" => {
                 let path = self.inside(&arg("path").unwrap_or_default())?;
                 let text = std::fs::read_to_string(&path)?;
+                let start = args
+                    .get("start_line")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1)
+                    .max(1) as usize;
+                if start == 1 {
+                    return Ok(ok(cut(&text)));
+                }
+                let rest: Vec<&str> = text.lines().skip(start - 1).collect();
+                if rest.is_empty() {
+                    bail!("the file has only {} lines", text.lines().count());
+                }
+                Ok(ok(cut(&rest.join("\n"))))
+            }
+            "search" => {
+                let pattern = arg("pattern").unwrap_or_default();
+                let re = regex::RegexBuilder::new(&pattern)
+                    .case_insensitive(true)
+                    .build()?;
+                let rel = arg("path").unwrap_or_else(|| ".".into());
+                let start = self.inside(&rel)?;
+                let mut hits = vec![];
+                let mut files = 0;
+                self.walk(&start, &mut |path| {
+                    let Ok(text) = std::fs::read_to_string(path) else {
+                        return; // not text
+                    };
+                    files += 1;
+                    let shown = path
+                        .strip_prefix(&self.root)
+                        .unwrap_or(path)
+                        .display()
+                        .to_string();
+                    for (i, line) in text.lines().enumerate() {
+                        if re.is_match(line) {
+                            hits.push(format!("{shown}:{}: {}", i + 1, line.trim()));
+                        }
+                    }
+                });
+                if hits.is_empty() {
+                    return Ok(ok(format!("no matches in {files} files")));
+                }
+                let total = hits.len();
+                hits.truncate(MAX_HITS);
+                let mut text = hits.join("\n");
+                if total > MAX_HITS {
+                    text.push_str(&format!(
+                        "\n… {} more matches; narrow the pattern or the folder",
+                        total - MAX_HITS
+                    ));
+                }
                 Ok(ok(cut(&text)))
             }
             "write_file" => {
@@ -187,6 +244,38 @@ impl Tools<'_> {
         }
         Ok(full)
     }
+
+    /// Calls `f` for every file under `start`, skipping secrets, hidden
+    /// folders (.git, its own logs) and build output.
+    fn walk(&self, start: &Path, f: &mut dyn FnMut(&Path)) {
+        if start.is_file() {
+            return f(start);
+        }
+        let Ok(entries) = std::fs::read_dir(start) else {
+            return;
+        };
+        let mut entries: Vec<_> = entries.filter_map(|e| e.ok()).collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name().to_string_lossy().to_string();
+            let path = e.path();
+            let rel = path
+                .strip_prefix(&self.root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .to_string();
+            if self.inside(&rel).is_err() {
+                continue;
+            }
+            if path.is_dir() {
+                if !name.starts_with('.') && !matches!(name.as_str(), "node_modules" | "target") {
+                    self.walk(&path, f);
+                }
+            } else {
+                f(&path);
+            }
+        }
+    }
 }
 
 fn cut(s: &str) -> String {
@@ -197,7 +286,11 @@ fn cut(s: &str) -> String {
     while !s.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}\n… (cut, {} more bytes)", &s[..end], s.len() - end)
+    format!(
+        "{}\n… (cut, {} more bytes; read on with start_line, or use search)",
+        &s[..end],
+        s.len() - end
+    )
 }
 
 #[cfg(test)]
@@ -210,6 +303,32 @@ mod tests {
             self.1.push(action.to_string());
             self.0
         }
+    }
+
+    #[test]
+    fn search_finds_lines_and_skips_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let log: Vec<String> = (1..=400).map(|i| format!("{i} INFO ok")).collect();
+        let mut log = log.join("\n");
+        log = log.replace("288 INFO ok", "288 ERROR webhook timed out");
+        std::fs::create_dir_all(dir.path().join("a/logs")).unwrap();
+        std::fs::write(dir.path().join("a/logs/app.log"), &log).unwrap();
+        std::fs::write(dir.path().join("a/.env"), "TOKEN=error-secret").unwrap();
+        let mut a = Always(true, vec![]);
+        let mut t = Tools {
+            root: dir.path().into(),
+            approver: &mut a,
+            memory: None,
+        };
+        let o = t.call("search", &json!({"pattern": "error"}));
+        assert_eq!(o.text, "a/logs/app.log:288: 288 ERROR webhook timed out");
+        let o = t.call(
+            "read_file",
+            &json!({"path": "a/logs/app.log", "start_line": 399}),
+        );
+        assert_eq!(o.text, "399 INFO ok\n400 INFO ok");
+        let o = t.call("search", &json!({"pattern": "secret", "path": "a/.env"}));
+        assert!(o.is_error, "{o:?}");
     }
 
     #[test]
