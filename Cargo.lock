@@ -2327,6 +2327,7 @@ dependencies = [
  "egui_kittest",
  "fancy-regex",
  "global-hotkey",
+ "memmap2",
  "regex",
  "serde",
  "serde_json",
