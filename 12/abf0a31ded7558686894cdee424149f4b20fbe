@@ -1,0 +1,37 @@
+src/bin/desktop/main.rs
+  s_6208c722798bf1::t_26c88b8383e762 179,187-198
+  s_6208c722798bf1::t_64757224eaaee0 108-178,180-186,199-211,267-268,338-341,347,370,709-713,799-800
+src/bin/desktop/view.rs
+  s_6208c722798bf1::t_64757224eaaee0 59-60,85,106,273-277,540-544,637-643
+src/main.rs
+  s_6208c722798bf1::t_c44dcf0f8eb27e 122-162,172-189,191,195
+Cargo.toml
+  s_6208c722798bf1::t_64757224eaaee0 24,36
+  s_6208c722798bf1::t_649a7bc62d7310 12
+src/lib.rs
+  s_6208c722798bf1::t_649a7bc62d7310 5
+src/journal.rs
+  s_6208c722798bf1::t_649a7bc62d7310 1-21,24-170,172-174,188-275,277-356,374-415
+  s_6208c722798bf1::t_26c88b8383e762 22-23,171,175-187,357-373
+  s_6208c722798bf1::t_10715f4dba07ed 276
+Cargo.lock
+  s_6208c722798bf1::t_368185cb412a10 2297,2303
+README.md
+  s_6208c722798bf1::t_8e80eb2099418c 63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "12abf0a31ded7558686894cdee424149f4b20fbe",
+  "prompts": {},
+  "sessions": {
+    "s_6208c722798bf1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8d29aa3a-3311-4db4-ae6c-98b4ce891645",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Arsal Jamal <arsaljamal2348@gmail.com>"
+    }
+  }
+}
