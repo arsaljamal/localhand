@@ -53,16 +53,19 @@ pub struct TensorInfo {
 
 pub struct Gguf {
     pub version: u32,
+    /// Where the weights start in the file; tensor offsets count from here.
+    pub data_start: u64,
     pub metadata: HashMap<String, Value>,
     pub tensors: Vec<TensorInfo>,
 }
 
-struct R<T: Read>(T);
+struct R<T: Read>(T, u64);
 
 impl<T: Read> R<T> {
     fn bytes<const N: usize>(&mut self) -> Result<[u8; N]> {
         let mut b = [0u8; N];
         self.0.read_exact(&mut b)?;
+        self.1 += N as u64;
         Ok(b)
     }
     fn u32(&mut self) -> Result<u32> {
@@ -76,6 +79,7 @@ impl<T: Read> R<T> {
         anyhow::ensure!(n < 1 << 30, "string length {n} is not plausible");
         let mut b = vec![0u8; n];
         self.0.read_exact(&mut b)?;
+        self.1 += n as u64;
         Ok(String::from_utf8_lossy(&b).into_owned())
     }
     fn value(&mut self, kind: u32) -> Result<Value> {
@@ -115,7 +119,7 @@ impl Gguf {
     }
 
     pub fn read(r: impl Read) -> Result<Gguf> {
-        let mut r = R(r);
+        let mut r = R(r, 0);
         if &r.bytes::<4>()? != b"GGUF" {
             bail!("not a GGUF file");
         }
@@ -146,8 +150,14 @@ impl Gguf {
                 offset,
             });
         }
+        let align = metadata
+            .get("general.alignment")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(32);
+        let data_start = r.1.div_ceil(align) * align;
         Ok(Gguf {
             version,
+            data_start,
             metadata,
             tensors,
         })
@@ -227,6 +237,7 @@ mod tests {
         );
         assert_eq!(g.tensors[0].name, "token_embd.weight");
         assert_eq!(g.tensors[0].dims, vec![4, 2]);
+        assert_eq!(g.data_start, (b.len() as u64).div_ceil(32) * 32);
     }
 
     #[test]
