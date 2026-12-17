@@ -30,7 +30,7 @@ localhand lives as a small glowing dot above the Dock, like Siri: always there, 
 - While it works, the pill shows the current step ("📄 read notes/todo.txt").
 - Before writing a file or running a command it asks: **"May I …?"** Say yes or no, or click.
 - The answer appears in a card and is read aloud, then the card fades back to a dot. **Details** shows every step and its output.
-- **👍 / 👎 / Teach it** (say or type the answer you wanted) are saved with the run. That is how [localhand-model](https://github.com/arsaljamal/localhand-model) learns.
+- **👍 / 👎 / Teach it** (say or type the answer you wanted) are saved with the run. That is how its own (private) model learns.
 - Right-click for settings (folder, model, speaking) and Quit. Drag it anywhere.
 
 All of it stays on your Mac:
@@ -55,6 +55,14 @@ open ~/Applications/localhand.app
 ```
 
 The app starts in `~/localhand`; change the folder at the top. The first time you press **Talk**, macOS asks for microphone access.
+
+## Memory and hearing
+
+- **Memory in three levels:** every finished task is saved as today's event (kept 7 days); `localhand summarize` shrinks a day into a summary; `remember` keeps permanent facts. Only `about-you.md` goes into every prompt; the rest is **searched by meaning** (local nomic-embed-text) and the closest notes, plus your latest questions, travel with each question. The start of the prompt stays fixed, so the model keeps reusing its work on it.
+- **Memory:** notes about you live in `~/.localhand/memory/*.md` and are read before every answer. Say "remember that…" and it saves a note (`remember` tool, no approval needed; it only writes there). Edit the notes by hand any time.
+- **Activity journal (optional, on by default, green light on the dot):** every 15 seconds it notes the app in front and its window title. Clearly personal things (your `~/personal` projects, your GitHub, job search) go to a **personal** store that feeds the daily summary; **everything else goes to a separate work store** that never leaves the Mac, is never summarised or trained on, and is deleted after 30 days. Keys, tokens, emails and long numbers are removed first; password managers are never recorded. Rules: `~/.localhand/journal-rules.json`. Right-click the dot to pause or to forget today. Window titles need Screen Recording permission (System Settings → Privacy & Security); without it only app names are seen, and those all go to the work store.
+- **Hearing fix:** Whisper mishears names. Unknown words close to one of yours are corrected ("Lachlven" → localhand); real English words are never changed.
+- How localhand will keep learning: [docs/learning-plan.md](docs/learning-plan.md).
 
 ## Install
 

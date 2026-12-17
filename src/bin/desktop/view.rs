@@ -56,6 +56,8 @@ pub struct View {
     pub speak_answers: bool,
     pub workspace: String,
     pub model: String,
+    /// The activity journal is on (a small green light on the dot).
+    pub observing: bool,
     /// Seconds since start, for animation.
     pub time: f32,
 }
@@ -80,6 +82,7 @@ impl Default for View {
             speak_answers: true,
             workspace: String::new(),
             model: String::new(),
+            observing: false,
             time: 0.0,
         }
     }
@@ -100,6 +103,7 @@ pub enum Action {
     Quiet,
     Quit,
     DragStart,
+    ForgetToday,
 }
 
 /// Sets sizes and colours once at start.
@@ -266,6 +270,11 @@ fn idle(ui: &mut egui::Ui, v: &View, actions: &mut Vec<Action>) {
         v.time,
         0.5,
     );
+    if v.observing {
+        let at = rect.center() + Vec2::new(13.0, 13.0);
+        p.circle_filled(at, 4.5, GLASS);
+        p.circle_filled(at, 3.0, Color32::from_rgb(80, 220, 120));
+    }
     if resp.clicked() {
         actions.push(Action::Talk);
     }
@@ -528,6 +537,11 @@ fn menu(ui: &mut egui::Ui, v: &mut View, actions: &mut Vec<Action>) {
     );
     ui.separator();
     ui.checkbox(&mut v.speak_answers, "Speak answers");
+    ui.checkbox(&mut v.observing, "Observe my activity (stays on this Mac)")
+        .on_hover_text("Personal activity feeds memory; work activity is kept apart, never trained on, deleted after 30 days.");
+    if ui.button("Forget today's activity").clicked() {
+        actions.push(Action::ForgetToday);
+    }
     ui.horizontal(|ui| {
         ui.label("Folder");
         ui.text_edit_singleline(&mut v.workspace);
@@ -620,7 +634,13 @@ mod tests {
         teach.teach_text = "Hi Arsal, what should we work on?".into();
 
         for (name, v) in [
-            ("1-idle", base(Phase::Idle)),
+            (
+                "1-idle",
+                View {
+                    observing: true,
+                    ..base(Phase::Idle)
+                },
+            ),
             ("2-hello", base(Phase::Hello)),
             ("3-listening", base(Phase::Listening)),
             ("4-working", working),

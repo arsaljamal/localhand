@@ -51,10 +51,35 @@ pub trait Model {
     fn chat(&mut self, messages: &[Message], tools: &[ToolSpec]) -> Result<Message>;
 }
 
+/// How long Ollama keeps the model loaded after a request. Its default is
+/// five minutes; a cold start then costs 3.5-5.5 s on an M4 Pro (measured).
+pub const KEEP_ALIVE: &str = "30m";
+
 /// A model served by Ollama (http://localhost:11434 by default).
 pub struct Ollama {
     pub base_url: String,
     pub model: String,
+}
+
+impl Ollama {
+    /// Loads the model and reads `messages` into its cache without writing an
+    /// answer, so the first real question starts in a fraction of a second.
+    pub fn warm(&self, messages: &[Message], tools: &[ToolSpec]) -> Result<()> {
+        let tools: Vec<Value> = tools
+            .iter()
+            .map(|t| json!({"type": "function", "function": t}))
+            .collect();
+        let body = json!({"model": self.model, "messages": messages, "tools": tools, "stream": false,
+                          "keep_alive": KEEP_ALIVE, "options": {"num_predict": 1}});
+        let url = format!("{}/api/chat", self.base_url.trim_end_matches('/'));
+        ureq::post(&url)
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(120)))
+            .build()
+            .send_json(&body)
+            .with_context(|| format!("could not reach Ollama at {}", self.base_url))?;
+        Ok(())
+    }
 }
 
 impl Model for Ollama {
@@ -63,8 +88,7 @@ impl Model for Ollama {
             .iter()
             .map(|t| json!({"type": "function", "function": t}))
             .collect();
-        let body =
-            json!({"model": self.model, "messages": messages, "tools": tools, "stream": false});
+        let body = json!({"model": self.model, "messages": messages, "tools": tools, "stream": false, "keep_alive": KEEP_ALIVE});
         let url = format!("{}/api/chat", self.base_url.trim_end_matches('/'));
         let mut resp = ureq::post(&url)
             .config()

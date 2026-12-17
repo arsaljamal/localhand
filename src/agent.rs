@@ -45,6 +45,90 @@ impl Default for Limits {
     }
 }
 
+/// Removes chat-template tags a small model sometimes leaks into its answer.
+fn clean_answer(text: &str) -> String {
+    let mut t = text.to_string();
+    for tag in [
+        "<tool_response>",
+        "</tool_response>",
+        "<tool_call>",
+        "</tool_call>",
+        "<think>",
+        "</think>",
+    ] {
+        t = t.replace(tag, "");
+    }
+    t.trim().to_string()
+}
+
+/// The system prompt: instructions plus the person's memory notes. It is the
+/// same for every request until the memory changes, so the model can reuse
+/// its work on it (see `Ollama::warm`).
+pub fn system_prompt(memory: Option<&crate::memory::Memory>) -> String {
+    let mut system = SYSTEM.to_string();
+    if let Some(m) = memory {
+        system.push_str("\nWhen the user tells you a fact about themselves or asks you to remember something, call remember.");
+        // With search on, only the small core is fixed here; the rest is
+        // searched per question and sent with it (see recall.rs).
+        let notes = if m.search.is_some() {
+            m.core()
+        } else {
+            m.load()
+        };
+        if !notes.is_empty() {
+            system.push_str("\n\nWhat you know about the user (your memory):\n");
+            system.push_str(&notes);
+        }
+    }
+    system
+}
+
+/// Adds the memories closest in meaning to the task, if search is on.
+fn with_memories(memory: Option<&crate::memory::Memory>, task: &str, log: &mut Log) -> String {
+    let Some(m) = memory else {
+        return task.to_string();
+    };
+    let Some(url) = &m.search else {
+        return task.to_string();
+    };
+    let embedder = crate::recall::OllamaEmbedder {
+        base_url: url.clone(),
+        model: "nomic-embed-text".into(),
+    };
+    let found = crate::recall::relevant(m, &embedder, task, 6).map(|mut found| {
+        for c in crate::recall::recent(m, 3) {
+            if !found.contains(&c) {
+                found.push(c);
+            }
+        }
+        found
+    });
+    match found {
+        Ok(found) if !found.is_empty() => {
+            log.event("recall", json!({"memories": found.iter().map(|c| format!("{} ({})", c.text, c.source)).collect::<Vec<_>>()}));
+            let lines: Vec<String> = found
+                .iter()
+                .map(|c| format!("- {} ({})", c.text, c.source))
+                .collect();
+            format!(
+                "{task}\n\n(Possibly relevant notes from your memory; use them only if they help:\n{})",
+                lines.join("\n")
+            )
+        }
+        Ok(_) => task.to_string(),
+        Err(e) => {
+            log.event("recall", json!({"error": format!("{e:#}")}));
+            // Search is unavailable: fall back to all facts, like before.
+            let facts = std::fs::read_to_string(m.dir.join("learned.md")).unwrap_or_default();
+            if facts.trim().is_empty() {
+                task.to_string()
+            } else {
+                format!("{task}\n\n(Notes from your memory:\n{})", facts.trim())
+            }
+        }
+    }
+}
+
 pub fn run(
     model: &mut dyn Model,
     tools: &mut Tools,
@@ -52,7 +136,11 @@ pub fn run(
     limits: &Limits,
     log: &mut Log,
 ) -> RunResult {
-    let mut messages = vec![Message::new("system", SYSTEM), Message::new("user", task)];
+    let system = system_prompt(tools.memory.as_ref());
+    let mut messages = vec![
+        Message::new("system", &system),
+        Message::new("user", with_memories(tools.memory.as_ref(), task, log)),
+    ];
     let specs = specs();
     log.event("task", json!({"task": task}));
     let (mut last, mut repeats) = (String::new(), 0);
@@ -81,10 +169,13 @@ pub fn run(
 
         if reply.tool_calls.is_empty() {
             log.event("stop", json!({"turn": turn, "reason": "done"}));
+            if let Some(m) = tools.memory.as_ref().filter(|m| m.search.is_some()) {
+                let _ = crate::recall::record(m, task, &clean_answer(&reply.content));
+            }
             return RunResult {
                 stop: Stop::Done,
                 turns: turn,
-                answer: reply.content,
+                answer: clean_answer(&reply.content),
                 error: None,
             };
         }
@@ -194,6 +285,7 @@ mod tests {
         let mut tools = Tools {
             root: dir.path().into(),
             approver: &mut yes,
+            memory: None,
         };
         let r = run(
             &mut model,
@@ -226,6 +318,11 @@ mod tests {
     }
 
     #[test]
+    fn leaked_template_tags_are_removed() {
+        assert_eq!(clean_answer("Done.\n</tool_response>\n"), "Done.");
+    }
+
+    #[test]
     fn repeating_the_same_call_stops_the_run() {
         let (dir, mut log) = setup();
         let same = call("read_file", json!({"path": "todo.txt"}));
@@ -237,6 +334,7 @@ mod tests {
         let mut tools = Tools {
             root: dir.path().into(),
             approver: &mut yes,
+            memory: None,
         };
         let r = run(&mut model, &mut tools, "loop", &Limits::default(), &mut log);
         assert_eq!(r.stop, Stop::Stuck);
@@ -249,6 +347,7 @@ mod tests {
         let mut tools = Tools {
             root: dir.path().into(),
             approver: &mut yes,
+            memory: None,
         };
         let mut broken = Script {
             replies: vec![],
