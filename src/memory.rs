@@ -13,6 +13,9 @@ const MAX_CHARS: usize = 6000;
 #[derive(Clone)]
 pub struct Memory {
     pub dir: PathBuf,
+    /// Ollama address for searching memory by meaning; None puts all notes
+    /// into every prompt instead.
+    pub search: Option<String>,
 }
 
 impl Memory {
@@ -22,6 +25,14 @@ impl Memory {
             .map(PathBuf::from)
             .unwrap_or_default();
         home.join(".localhand").join("memory")
+    }
+
+    /// The small core that goes into every prompt: about-you.md.
+    pub fn core(&self) -> String {
+        std::fs::read_to_string(self.dir.join("about-you.md"))
+            .unwrap_or_default()
+            .trim()
+            .to_string()
     }
 
     /// All notes, oldest file first, cut to a size the model can take.
@@ -79,6 +90,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let m = Memory {
             dir: dir.path().join("memory"),
+            search: None,
         };
         assert_eq!(m.load(), "");
         std::fs::create_dir_all(&m.dir).unwrap();
@@ -94,6 +106,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let m = Memory {
             dir: dir.path().into(),
+            search: None,
         };
         std::fs::write(
             dir.path().join("a.md"),

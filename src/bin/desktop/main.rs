@@ -105,6 +105,110 @@ fn mouse_and_screen() -> Option<(Pos2, Rect)> {
     None
 }
 
+/// The app in front and its window title (the title needs Screen Recording
+/// permission; without it only the app name is seen).
+#[cfg(target_os = "macos")]
+fn frontmost() -> Option<(String, String)> {
+    use core_foundation::array::CFArray;
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::CFString;
+    use core_graphics::window::{
+        CGWindowListCopyWindowInfo, kCGNullWindowID, kCGWindowListExcludeDesktopElements,
+        kCGWindowListOptionOnScreenOnly,
+    };
+    let raw = unsafe {
+        CGWindowListCopyWindowInfo(
+            kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+            kCGNullWindowID,
+        )
+    };
+    if raw.is_null() {
+        return None;
+    }
+    let list: CFArray<CFDictionary<CFString, CFType>> =
+        unsafe { CFArray::wrap_under_create_rule(raw) };
+    for w in list.iter() {
+        let get = |k: &str| w.find(CFString::new(k)).map(|v| v.clone());
+        let layer = get("kCGWindowLayer")
+            .and_then(|v| v.downcast::<CFNumber>())
+            .and_then(|n| n.to_i64())
+            .unwrap_or(1);
+        if layer != 0 {
+            continue;
+        }
+        let owner = get("kCGWindowOwnerName")
+            .and_then(|v| v.downcast::<CFString>())
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        if owner.is_empty() || owner == "localhand" {
+            continue;
+        }
+        let title = get("kCGWindowName")
+            .and_then(|v| v.downcast::<CFString>())
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        return Some((owner, title));
+    }
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+fn frontmost() -> Option<(String, String)> {
+    None
+}
+
+/// Observes the app in front every 15 seconds while `on` is set, writing to
+/// the personal or work store (see localhand::journal).
+fn start_journal(on: Arc<std::sync::atomic::AtomicBool>) {
+    use localhand::journal::{self, Journal, Rules};
+    use std::sync::atomic::Ordering;
+    std::thread::spawn(move || {
+        let root = journal::default_root();
+        let rules_path = root.join("../journal-rules.json");
+        if !rules_path.exists() {
+            let _ = std::fs::create_dir_all(&root);
+            let _ = std::fs::write(
+                &rules_path,
+                serde_json::to_string_pretty(&Rules::default()).unwrap_or_default(),
+            );
+        }
+        let mut j = Journal::default();
+        let mut last_prune = 0;
+        let mut logged_first = false;
+        loop {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            if on.load(Ordering::Relaxed) {
+                let rules = Rules::load(&rules_path);
+                if let Some((app, title)) = frontmost() {
+                    if !logged_first {
+                        logged_first = true;
+                        let store = rules.classify(&app, &journal::scrub(&title));
+                        trace(&format!(
+                            "journal first sample: app {app:?}, title seen: {}, store {store:?}",
+                            !title.is_empty()
+                        ));
+                    }
+                    if let Some((store, e)) = j.sample(&rules, now, &app, &title) {
+                        let _ = journal::write(&root, store, &e);
+                    }
+                }
+            } else if let Some((store, e)) = j.flush() {
+                let _ = journal::write(&root, store, &e);
+            }
+            if now / 86_400 != last_prune {
+                last_prune = now / 86_400;
+                journal::prune(&root, last_prune as i64);
+            }
+            std::thread::sleep(Duration::from_secs(15));
+        }
+    });
+}
+
 /// The folder localhand works in: ~/personal if it exists (your projects),
 /// otherwise ~/localhand. Started from a terminal, the current folder.
 fn default_workspace() -> PathBuf {
@@ -160,6 +264,8 @@ struct App {
     origin: Option<Pos2>,
     dragged: bool,
     passthrough: bool,
+    /// Whether the activity journal is observing (shown on the dot).
+    observing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl App {
@@ -198,6 +304,28 @@ impl App {
                 let _ = r.stop();
             }
         });
+        // Load the model and read the instructions and memory into it now, so
+        // the first question does not wait for a cold start (measured 3.5-5.5 s).
+        let warm_model = "qwen3:8b".to_string();
+        std::thread::spawn(move || {
+            let memory = localhand::memory::Memory {
+                dir: localhand::memory::Memory::default_dir(),
+                search: Some("http://localhost:11434".into()),
+            };
+            let system = localhand::agent::system_prompt(Some(&memory));
+            let m = Ollama {
+                base_url: "http://localhost:11434".into(),
+                model: warm_model,
+            };
+            let msgs = [
+                localhand::model::Message::new("system", system),
+                localhand::model::Message::new("user", "hello"),
+            ];
+            match m.warm(&msgs, &localhand::tools::specs()) {
+                Ok(()) => trace("model warmed"),
+                Err(e) => trace(&format!("warm-up failed: {e:#}")),
+            }
+        });
         // A heartbeat: timers, animation and click-through keep working in the background.
         let beat = ctx.clone();
         std::thread::spawn(move || {
@@ -207,11 +335,16 @@ impl App {
             }
         });
 
+        let observing = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        start_journal(observing.clone());
+        trace("journal observing");
+
         let view = View {
             phase: Phase::Hello,
             hotkey: manager.is_some(),
             workspace: default_workspace().display().to_string(),
             model: "qwen3:8b".into(),
+            observing: true,
             ..View::default()
         };
         App {
@@ -234,6 +367,7 @@ impl App {
             origin: None,
             dragged: false,
             passthrough: true,
+            observing,
         }
     }
 
@@ -383,6 +517,7 @@ impl App {
                 approver: &mut approver,
                 memory: Some(localhand::memory::Memory {
                     dir: localhand::memory::Memory::default_dir(),
+                    search: Some("http://localhost:11434".into()),
                 }),
             };
             let mut m = Ollama {
@@ -571,6 +706,11 @@ impl App {
             }
             Action::Quiet => self.quiet(),
             Action::Quit => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Action::ForgetToday => {
+                let day = localhand::recall::date(localhand::recall::today());
+                localhand::journal::forget_day(&localhand::journal::default_root(), &day);
+                trace("journal: forgot today");
+            }
             Action::DragStart => {
                 self.dragged = true;
                 self.ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
@@ -656,6 +796,8 @@ impl eframe::App for App {
             .is_some_and(|c| matches!(c.try_wait(), Ok(None)));
 
         let (actions, content) = view::draw(ui.ctx(), &mut self.view);
+        self.observing
+            .store(self.view.observing, std::sync::atomic::Ordering::Relaxed);
         for a in actions {
             self.act(a);
         }

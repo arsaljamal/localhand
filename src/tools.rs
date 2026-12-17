@@ -297,6 +297,7 @@ mod tests {
         let mut no = Always(false, vec![]);
         let memory = crate::memory::Memory {
             dir: dir.path().join("mem"),
+            search: None,
         };
         let mut t = Tools {
             root: dir.path().into(),
