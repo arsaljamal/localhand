@@ -119,6 +119,47 @@ fn run() -> Result<ExitCode> {
     })
 }
 
+/// Commit subjects made on `day` in the git repositories directly under ~/personal.
+fn personal_commits(day: &str) -> Vec<String> {
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    let Ok(rd) = std::fs::read_dir(home.join("personal")) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for repo in rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join(".git").exists())
+    {
+        let name = repo
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let log = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args([
+                "log",
+                "--all",
+                &format!("--since={day} 00:00"),
+                &format!("--until={day} 23:59:59"),
+                "--pretty=%s",
+            ])
+            .output();
+        if let Ok(o) = log {
+            out.extend(
+                String::from_utf8_lossy(&o.stdout)
+                    .lines()
+                    .filter(|l| !l.is_empty())
+                    .map(|l| format!("{name}: {l}")),
+            );
+        }
+    }
+    out
+}
+
 /// Writes days/<day>.md from that day's raw events, using the local model.
 fn summarize(day: Option<String>, model: String, ollama: String) -> Result<ExitCode> {
     use localhand::model::{Message, Model};
@@ -128,13 +169,30 @@ fn summarize(day: Option<String>, model: String, ollama: String) -> Result<ExitC
         search: None,
     };
     let day = day.unwrap_or_else(|| recall::date(recall::today()));
-    let events = recall::events_of(&memory, &day);
+    let mut events = recall::events_of(&memory, &day);
+    // Personal activity only: the work store is never summarised.
+    let activity = localhand::journal::day_totals(
+        &localhand::journal::default_root(),
+        localhand::journal::Store::Personal,
+        &day,
+    );
+    events.extend(
+        activity
+            .into_iter()
+            .take(10)
+            .map(|a| format!("spent time on: {a}")),
+    );
+    events.extend(
+        personal_commits(&day)
+            .into_iter()
+            .map(|c| format!("committed: {c}")),
+    );
     if events.is_empty() {
-        eprintln!("no events on {day}; nothing to summarise");
+        eprintln!("nothing recorded on {day}; nothing to summarise");
         return Ok(ExitCode::SUCCESS);
     }
     let prompt = format!(
-        "Below is what the user asked their assistant on {day}, and its answers.\n\
+        "Below is what the user asked their assistant on {day}, what they spent time on, and what they committed to their projects.\n\
          Write at most {} short bullet points (at most one per line below) saying what the user asked or worked on.\n\
          Use only what is written below; do not add decisions, plans or details that are not there.\n\
          Write about \"the user\" in the third person. Leave out passwords, keys and tokens. Only the bullets.\n\n{}",
