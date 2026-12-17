@@ -147,7 +147,12 @@ pub fn run(
         Message::new("user", with_memories(tools.memory.as_ref(), task, log)),
     ];
     let specs = specs();
-    log.event("task", json!({"task": task}));
+    // Exactly what the model was given, so a good run can become a training
+    // example without guessing the prompt.
+    log.event(
+        "task",
+        json!({"task": task, "system": system, "user": messages[1].content, "tools": specs}),
+    );
     let (mut last, mut repeats) = (String::new(), 0);
 
     for turn in 1..=limits.max_turns {
