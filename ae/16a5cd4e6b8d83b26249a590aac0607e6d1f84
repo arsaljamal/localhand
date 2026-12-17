@@ -1,0 +1,19 @@
+src/words.rs
+  s_6cdbe5cdf77ca9::t_c4322cd5da869e 52-54,127-135,158-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ae16a5cd4e6b8d83b26249a590aac0607e6d1f84",
+  "prompts": {},
+  "sessions": {
+    "s_6cdbe5cdf77ca9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "001c5900-83ae-4f5f-b7db-09f105dbb9c5",
+        "model": "unknown"
+      },
+      "human_author": "Arsal Jamal <arsaljamal2348@gmail.com>"
+    }
+  }
+}
