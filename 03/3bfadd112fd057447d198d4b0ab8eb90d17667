@@ -1,0 +1,23 @@
+src/tools.rs
+  s_6208c722798bf1::t_d1eb8bfae3587c 31-37,68,122-172,247-277,308-331
+  s_6208c722798bf1::t_bd87a45aa281ef 289-293
+  s_6208c722798bf1::t_197ffeafe26549 278,332-333
+src/agent.rs
+  s_6208c722798bf1::t_bd87a45aa281ef 11-18,20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "033bfadd112fd057447d198d4b0ab8eb90d17667",
+  "prompts": {},
+  "sessions": {
+    "s_6208c722798bf1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8d29aa3a-3311-4db4-ae6c-98b4ce891645",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Arsal Jamal <arsaljamal2348@gmail.com>"
+    }
+  }
+}
