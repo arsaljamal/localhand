@@ -1,0 +1,21 @@
+README.md
+  s_6cdbe5cdf77ca9::t_2fe9a739ac9d84 97-100
+docs/paper/README.md
+  s_6cdbe5cdf77ca9::t_5e113ceffa0d43 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2563782cbcb945e0fff7054eff8b7edacbb41498",
+  "prompts": {},
+  "sessions": {
+    "s_6cdbe5cdf77ca9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "001c5900-83ae-4f5f-b7db-09f105dbb9c5",
+        "model": "unknown"
+      },
+      "human_author": "Arsal Jamal <arsaljamal2348@gmail.com>"
+    }
+  }
+}
