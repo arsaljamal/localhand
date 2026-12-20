@@ -94,3 +94,7 @@ A run stops when the model answers (`done`), at the turn limit (`max_turns`), wh
 ## License
 
 MIT
+
+## Paper
+
+A preprint describing localhand's design, tests and measured results: [docs/paper](docs/paper/).
